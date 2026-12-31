@@ -24,7 +24,10 @@
                 data = text ? JSON.stringify(d) : d;
             }
         } catch (e) { }
-        return answer.call(this, data);
+        try { return answer.call(this, data); }
+        catch (e) {      // the last step draws the checked paragraph again: when Undo has taken it away meanwhile (a table made by a script) there is nothing to draw,
+            if (!(d && d.usrCorrect)) throw e;      // and the error closed the document for editing
+        }
     }
     Object.defineProperty(window, 'asc_nativeOnSpellCheck', {
         configurable: true, enumerable: true,

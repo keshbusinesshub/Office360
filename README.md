@@ -13,7 +13,8 @@ endorsed by Ascensio System SIA or Microsoft. Word, Excel and PowerPoint are tra
 - `brand/` - our changes to the program. `brand/build.py` builds the program from the original
   ONLYOFFICE package: name, logo, icons, notices, offline settings, the ribbon and right-click menu
   laid out like Microsoft Office, Sinhala and Tamil fixes, extra Excel functions (`formulas.js`),
-  PDF text editing, offline English synonyms (`synonyms/`, WordNet 2.1) and the Update button.
+  PDF text editing, offline English synonyms (`synonyms/`, WordNet 2.1), the Update button,
+  `=kesh()` (`kesh.js`) and a fix for files that stayed on the loading screen (`fix_start_order`).
 - `installer/` - the setup program (`setup.c`, `setup.ps1`) and `make_setup.py`, which makes
   `OFFICE-360-Setup.exe`.
 - `typing/` - OFFICE 360 Typing: type Sinhala, Tamil, Hindi, Urdu, Arabic, Korean, Russian and

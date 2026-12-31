@@ -1,6 +1,6 @@
 # OFFICE 360 per-user setup. No administrator rights needed. Does not change your default apps.
 param([string]$Target = "$env:LOCALAPPDATA\Programs\OFFICE 360", [switch]$Uninstall, [switch]$FilesOnly, [switch]$Update)
-$Version = '10.0.3'   # our release number: raise it for every published setup, the updater compares it
+$Version = '10.0.5'   # our release number: raise it for every published setup, the updater compares it
 $ErrorActionPreference = 'Stop'
 $marker = Join-Path $Target 'office360.installed'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'OFFICE 360'

@@ -712,6 +712,10 @@ def add_ribbon():
     js = ''.join(rd(os.path.join(OUT, f)).decode('utf-8') for f in ('ribbon.js', 'sinhala.js', 'update_button.js'))
     for k in EDITORS: page_block(k, 'ribbon', js)
 
+def add_kesh_article():
+    """=kesh() and Enter, like =rand() in Microsoft Word: puts the products and services of KESH BUSINESS HUB into the file (brand/kesh.js; not in the PDF editor)."""
+    for k in EDITORS[:3]: page_block(k, 'kesh-article', rd(os.path.join(OUT, 'kesh.js')).decode('utf-8'))
+
 def add_formulas():
     """Excel functions that the spreadsheet engine does not have (brand/formulas.js), with their help texts."""
     p = os.path.join(APP, 'editors/sdkjs/cell/sdk-all.js'); js = rd(os.path.join(OUT, 'formulas.js')).decode('utf-8'); b = rd(p)
@@ -722,6 +726,18 @@ def add_formulas():
         if line.strip() and line[0] != '#': n, a, t, ad = line.split('\t'); d[n] = {'a': a, 'd': t, 'ad': ad}
     for n in re.findall(r"^    (?:def|tree)\('\w+', '([\w.]+)'", js, flags=re.M): must(n == 'O360CALL' or n in d, 'no help text for '+n)
     wr(p, json.dumps(d, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+
+def fix_start_order():
+    """Now and then a file stayed on the grey loading picture for good. Ten files of the page use another file while they load without naming it, so the loader sometimes ran them too early:
+    "Cannot read properties of undefined (reading 'extend')" or "applicationPixelRatio is not a function". Fault of ONLYOFFICE 10.0.0; found 2026-12-31 by delaying files on purpose
+    (without this fix Word, Excel, PowerPoint and PDF then stop every time) and by reading every start file with a parser. Now each file names what it needs."""
+    c = 'common/main/lib/component/'; base, utils = c+'BaseView', 'common/main/lib/util/utils'
+    need = {c+'ColorPaletteExt': [base], c+'HSBColorPicker': [base], c+'MaskedField': [base], c+'TextareaField': [base], 'common/main/lib/view/ExtendedColorDialog': [c+'Window'], 'pdfeditor/main/app/view/FormSettings': [base],
+            c+'DimensionPicker': [utils], c+'ComboBoxFonts': [utils, 'common/main/lib/controller/Desktop'], 'documenteditor/main/app/controller/Main': [utils], 'presentationeditor/main/app/controller/Main': [utils]}
+    for f, add in need.items():
+        p = os.path.join(APP, 'editors/web-apps/apps', f+'.js'); s = rd(p, 'r', encoding='utf-8', newline='')
+        m = re.search(r'define\(\[(.*?)[\s,]*\]', s, re.S); must(m and not any(f"'{x}'" in m[1] for x in add), f'start order {f}: new version?')
+        wr(p, (s[:m.end(1)] + (',' if m[1].strip() else '') + ','.join(f"'{x}'" for x in add) + s[m.end(1):]).encode('utf-8'))
 
 def fix_first_complex_letter():
     """Typing Sinhala, Tamil, Arabic...: the first letter in an empty paragraph went into a piece of its own, so it did not join with the next (also when opened in Microsoft Word).
@@ -923,14 +939,14 @@ def main():
     wr(p, s)
     hd = os.path.join(APP, 'editors/web-apps/apps/common/main/resources/img/header')
     wr(os.path.join(hd, 'header-logo_s.svg'), svg(wordmark('#fff'))); wr(os.path.join(hd, 'dark-logo_s.svg'), svg(wordmark('#444')))
-    wr(os.path.join(APP, 'NOTICE.txt'), NOTICE+'\nSource: https://github.com/ONLYOFFICE/DesktopEditors (v10.0.0); changes: brand/build.py, brand/pdf_edit_text.js, brand/macro_warning.js, brand/word_menu.js, brand/synonyms (English synonyms: WordNet 2.1, Princeton University, by way of LibreOffice; licence: editors/web-apps/apps/documenteditor/main/synonyms/WordNet_license.txt), brand/ribbon.js, brand/sinhala.js, brand/formulas.js, brand/formulas_help.txt, brand/kesh_bridge.js, plugins/kesh-suite, website/public/help.json. All our changes can be downloaded from '+HELP+'files/OFFICE-360-source.zip\n')
+    wr(os.path.join(APP, 'NOTICE.txt'), NOTICE+'\nSource: https://github.com/ONLYOFFICE/DesktopEditors (v10.0.0); changes: brand/build.py, brand/pdf_edit_text.js, brand/macro_warning.js, brand/word_menu.js, brand/synonyms (English synonyms: WordNet 2.1, Princeton University, by way of LibreOffice; licence: editors/web-apps/apps/documenteditor/main/synonyms/WordNet_license.txt), brand/ribbon.js, brand/sinhala.js, brand/kesh.js, brand/formulas.js, brand/formulas_help.txt, brand/kesh_bridge.js, plugins/kesh-suite, website/public/help.json. All our changes can be downloaded from '+HELP+'files/OFFICE-360-source.zip\n')
     fix_pdf_edit_text()
     fix_pdf_lines()
     fix_pdf_font_names()
     fix_pdf_dashes_and_symbols()
     fix_pdf_box_width(); fix_pdf_text_height(); fix_pdf_small_text(); fix_pdf_bold_font(); fix_pdf_joined_letters(); fix_pdf_letters(); fix_pdf_page_corner(); fix_pdf_redact_box(); fix_save_passwords(); fix_xltm_type(); fix_export_type(); fix_locked_pdf_source(); fix_pdf_open_password(); fix_pdf_owner_check(); add_macro_warning(); add_word_menu(); add_app_icons(); add_kesh_suite()
     add_colors()
-    add_help_and_about(); add_ribbon(); add_formulas(); fix_first_complex_letter(); fix_emoji(); renew_snapshots()
+    add_help_and_about(); add_ribbon(); add_kesh_article(); add_formulas(); fix_start_order(); fix_first_complex_letter(); fix_emoji(); renew_snapshots()
     shutil.rmtree(os.path.join(APP, 'editors/sdkjs-plugins/{9DC93CDB-B576-4F0C-B55E-FCC9C48DD007}'))      # AI Tools: needs an online AI account
     cut_internet_and_scripts(); add_updater()
     lic = os.path.join(OUT, 'LICENSE.txt'); must(os.path.exists(lic), 'LICENSE.txt missing'); wr(os.path.join(APP, 'LICENSE.txt'), rd(lic))
