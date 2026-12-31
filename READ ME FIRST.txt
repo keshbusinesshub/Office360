@@ -1,0 +1,7 @@
+OFFICE 360 source code
+OFFICE 360 is a modified version of ONLYOFFICE Desktop Editors 10.0.0 by Ascensio System SIA. License: GNU AGPL v3 (LICENSE.txt), without warranty.
+Original source code: https://github.com/ONLYOFFICE/DesktopEditors/tree/v10.0.0
+To build: put the unpacked ONLYOFFICE Desktop Editors 10.0.0 for Windows (64-bit) in the folder engine/, install Python with Pillow and PyMuPDF, then run: python brand/build.py
+The typing tool (Sinhala, Tamil, Hindi, Urdu, Arabic, Korean, Russian, Japanese) is in typing/ (python typing/build.py), the setup file is made by installer/make_setup.py, the update program is in updater/ (put your own key and address there); all need w64devkit in downloads/ (see README.md).
+Word lists in typing/data: FrequencyWords by Hermit Dave (from OpenSubtitles), CC BY-SA 4.0, https://github.com/hermitdave/FrequencyWords, changed: cleaned, joined letters repaired, words added. Japanese (ja.lz): the dictionary of Mozc, Copyright Google Inc., with IPAdic, Copyright Nara Institute of Science and Technology, made smaller; licences in typing/help.html.
+Kesh Business Hub LLC, https://office.keshbusinesshub.com

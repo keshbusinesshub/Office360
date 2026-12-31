@@ -1,0 +1,23 @@
+# help texts of the functions in brand/formulas.js: name, arguments, description, description of each argument (separated by tabs; arguments by !)
+LET	(name1; value1; [name2; value2; ...]; calculation)	Gives names to results, so a calculation can use them	is the first name!is the value or calculation for that name!is a calculation that uses the names
+LAMBDA	([parameter1; parameter2; ...]; calculation)	Makes a function of your own; give it a name with Named ranges to use it in the whole workbook	is a value that is passed to the function!is the formula to calculate
+MAP	(array1; [array2; ...]; lambda)	Returns an array made by using a LAMBDA on each value	is the array to work on!is a LAMBDA with one parameter for each array
+REDUCE	([initial_value]; array; lambda)	Makes one value from an array by using a LAMBDA on each value and the result so far	is the start value!is the array to work on!is a LAMBDA with two parameters: the result so far and the value
+SCAN	([initial_value]; array; lambda)	Uses a LAMBDA on each value and returns an array with every step's result	is the start value!is the array to work on!is a LAMBDA with two parameters: the result so far and the value
+BYROW	(array; function)	Uses a LAMBDA on each row and returns one result for each row	is the array to work on!is a LAMBDA with one parameter, the row, or the name of a function such as SUM
+BYCOL	(array; function)	Uses a LAMBDA on each column and returns one result for each column	is the array to work on!is a LAMBDA with one parameter, the column, or the name of a function such as SUM
+MAKEARRAY	(rows; columns; lambda)	Returns an array of the given size, calculated by a LAMBDA	is the number of rows!is the number of columns!is a LAMBDA with two parameters: the row number and the column number
+ISOMITTED	(argument)	Checks whether a value of a LAMBDA was left out, and returns TRUE or FALSE	is the parameter to test
+GROUPBY	(row_fields; values; function; [field_headers]; [total_depth]; [sort_order]; [filter_array]; [field_relationship])	Groups rows and calculates a result for each group	are the columns to group by!are the values to calculate!is a function such as SUM or a LAMBDA!0 = no headers, 1 = headers not shown, 2 = no headers but make them, 3 = headers shown!0 = no totals, 1 = grand total, 2 = grand total and subtotals; negative = at the top!is the column number to sort by; negative = largest first!is an array of TRUE and FALSE for the rows to use!0 = hierarchy, 1 = table
+PIVOTBY	(row_fields; col_fields; values; function; [field_headers]; [row_total_depth]; [row_sort_order]; [col_total_depth]; [col_sort_order]; [filter_array]; [relative_to])	Groups by rows and columns and calculates a result for each group	are the columns to group by, one group in each row!are the columns to group by, one group in each column!are the values to calculate!is a function such as SUM or a LAMBDA!0 = no headers, 1 = headers not shown, 2 = no headers but make them, 3 = headers shown!sets the totals of the rows!is the column number to sort the rows by!sets the totals of the columns!is the number to sort the columns by!is an array of TRUE and FALSE for the rows to use!is what PERCENTOF compares with
+PERCENTOF	(data_subset; data_all)	Returns the part that a subset is of all the data	are the values of the subset!are all the values
+TRIMRANGE	(range; [trim_rows]; [trim_cols])	Leaves out the empty rows and columns at the edges of a range	is the range!0 = none, 1 = at the start, 2 = at the end, 3 = both!0 = none, 1 = at the start, 2 = at the end, 3 = both
+VALUETOTEXT	(value; [format])	Returns the text of a value	is the value!0 = short, 1 = strict, with quotes around text
+ENCODEURL	(text)	Returns text written so that it can be used in a web address	is the text
+FILTERXML	(xml; xpath)	Returns data from XML text by using an XPath	is the XML text!is the XPath
+INFO	(type_text)	Returns information about the program	is the information you want, such as "numfile", "recalc" or "system"
+BAHTTEXT	(number)	Writes a number as Thai text with "Baht"	is the number
+DBCS	(text)	Changes half-width letters to full-width letters	is the text
+JIS	(text)	Changes half-width letters to full-width letters	is the text
+PHONETIC	(reference)	Returns the phonetic (furigana) text of a cell	is the cell
+EUROCONVERT	(number; source; target; [full_precision]; [triangulation_precision])	Converts between the euro and the old euro currencies	is the amount!is the currency code to convert from!is the currency code to convert to!TRUE = do not round!is the number of digits for the step through the euro

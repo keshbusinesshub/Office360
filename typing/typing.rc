@@ -1,0 +1,25 @@
+#include <windows.h>
+1 ICON "typing.ico"
+11 RCDATA "data/si.bin"
+12 RCDATA "data/ta.bin"
+13 RCDATA "data/hi.bin"
+14 RCDATA "data/ur.bin"
+15 RCDATA "data/ar.bin"
+16 RCDATA "data/ko.bin"
+17 RCDATA "data/ru.bin"
+18 RCDATA "data/ja.lz"
+3 RCDATA "help.html"
+4 RCDATA "../updater/build/OFFICE360Update.exe"
+1 RT_MANIFEST "typing.manifest"
+1 VERSIONINFO
+FILEVERSION 1,3,1,0
+PRODUCTVERSION 1,3,1,0
+FILETYPE VFT_APP
+{ BLOCK "StringFileInfo" { BLOCK "040904B0" {
+ VALUE "FileDescription", "OFFICE 360 Typing"
+ VALUE "ProductName", "OFFICE 360 Typing"
+ VALUE "CompanyName", "Kesh Business Hub LLC"
+ VALUE "FileVersion", "1.3.1"
+ VALUE "ProductVersion", "1.3.1"
+ VALUE "OriginalFilename", "OFFICE360Typing.exe" } }
+ BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 } }
