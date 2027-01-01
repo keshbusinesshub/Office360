@@ -17,7 +17,7 @@
 
 #define APP L"OFFICE 360 Typing"
 #define EXE L"OFFICE360Typing.exe"
-#define VERSION L"1.3.2"
+#define VERSION L"1.3.3"
 #define MAKER L"Kesh Business Hub LLC"
 #ifdef MANAGED                                                          /* for installer/msi: in Program Files for all users of the PC; the administrator installs, updates and removes it */
 #define MANAGED_PC 1
@@ -389,15 +389,9 @@ static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     }
     return DefWindowProcW(h, m, wp, lp);
 }
-static HICON tray_icon(int m) {
-    int z = GetSystemMetrics(SM_CXSMICON), x, y; HDC s = GetDC(0), d = CreateCompatibleDC(s); BITMAPINFO bi = {{sizeof bi.bmiHeader, z, -z, 1, 32}}; DWORD *px; HBITMAP c = CreateDIBSection(s, &bi, 0, (void **)&px, 0, 0), k = CreateBitmap(z, z, 1, 1, 0); ICONINFO ii = {1, 0, 0, k, c}; HICON r;
-    HFONT f = font(LANG[m].font, m == SI ? z * 15 / 16 : z * 5 / 8, 1); HGDIOBJ o = SelectObject(d, c), of = SelectObject(d, f);
-    fill(d, 0, 0, z, z, LANG[m].color); put(d, f, RGB(255, 255, 255), LANG[m].tray, 0, 0, z, z, DT_CENTER | DT_NOCLIP); GdiFlush();
-    for (y = 0; y < z; y++) for (x = 0; x < z; x++) px[y * z + x] |= 0xFF000000;
-    SelectObject(d, of); SelectObject(d, o); DeleteObject(f); r = CreateIconIndirect(&ii); DeleteObject(c); DeleteObject(k); DeleteDC(d); ReleaseDC(0, s); return r;
-}
+static HICON tray_icon(void) { int z = GetSystemMetrics(SM_CXSMICON); return LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, z, z, 0); }      /* the logo, whatever the language: people look for it there after closing the bar. The language is in the tip */
 static void tray(DWORD what) {
-    NOTIFYICONDATAW n = {sizeof n}; static HICON old; HICON i = what == NIM_DELETE ? 0 : tray_icon(mode);
+    NOTIFYICONDATAW n = {sizeof n}; static HICON old; HICON i = what == NIM_DELETE ? 0 : tray_icon();
     n.hWnd = mainWnd; n.uID = 1; n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; n.uCallbackMessage = M_TRAY; n.hIcon = i;
     wsprintfW(n.szTip, mode == EN ? APP L": %s\nAlt + ` to change" : APP L": %s\nAlt + ` for English", LANG[mode].name);
     if (balloon && what == NIM_MODIFY) { balloon = 0; n.uFlags |= NIF_INFO; n.dwInfoFlags = NIIF_INFO; lstrcpyW(n.szInfoTitle, APP L" is still here"); lstrcpyW(n.szInfo, L"Click its icon next to the clock to open the bar again. You may have to click the small arrow first."); }
