@@ -1,0 +1,39 @@
+OFFICE 360 for companies: silent installation with .msi files
+=============================================================
+
+The three files (64-bit Windows):
+  OFFICE-360-10.0.5-x64.msi            Word, Excel, PowerPoint and PDF programs (without Kesh Ultimate Suite)
+  OFFICE-360-Typing-1.3.2-x64.msi      typing in Sinhala, Tamil, Hindi, Urdu, Arabic, Korean, Russian, Japanese
+  Kesh-Ultimate-Suite-1.0.0-x64.msi    69 spreadsheet tools inside OFFICE 360. Needs the OFFICE 360 .msi too, in any order.
+
+They install for the whole PC, into C:\Program Files, for every user.
+
+GROUP POLICY
+1. Put the files in a shared folder on the server, for example \\SERVER\Software. "Domain Computers" needs Read permission.
+2. Open Group Policy Management. Make a new policy and link it to the OU that holds the computers.
+3. Edit it: Computer Configuration > Policies > Software Settings > Software installation > New > Package.
+4. Choose the .msi by its network path (\\SERVER\Software\...), not by a drive letter. Choose "Assigned".
+5. Restart the PCs. Windows installs before the sign-in screen. This can take some minutes the first time.
+   If nothing happens: run  gpupdate /force  on one PC and restart it. On some PCs a second restart is needed. To help, turn on
+   Computer Configuration > Policies > Administrative Templates > System > Logon > "Always wait for the network at computer startup and logon".
+
+ONE PC, OR ANOTHER TOOL (Intune, SCCM, PDQ), as administrator
+  Install:  msiexec /i "OFFICE-360-10.0.5-x64.msi" /qn /norestart
+  Remove:   msiexec /x "OFFICE-360-10.0.5-x64.msi" /qn /norestart
+  Log:      add  /l*v C:\Windows\Temp\office360.log
+  Code 0 = done. Code 3010 = done, restart the PC.
+
+NEW VERSIONS
+  These copies do not update themselves, because users cannot change Program Files. Add the new .msi to the policy; it replaces
+  the old version by itself. (In the policy: Properties of the new package > Upgrades > add the old one.)
+
+GOOD TO KNOW
+  - A PC where somebody already installed OFFICE 360 with the .exe has two copies afterwards. Remove the old one in
+    Settings > Apps, signed in as that user.
+  - OFFICE 360 does not become the default program by itself. It is in the "Open with" list.
+  - The files have no paid signature yet. Group Policy installs them all the same; AppLocker or similar rules may need an exception.
+  - These copies are not in the count of users on our website. They send nothing.
+
+Help: https://office.keshbusinesshub.com/
+OFFICE 360 is a modified version of ONLYOFFICE Desktop Editors, licence GNU AGPL v3, without warranty.
+Source code: https://office.keshbusinesshub.com/files/OFFICE-360-source.zip

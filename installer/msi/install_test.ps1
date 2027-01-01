@@ -1,0 +1,27 @@
+# Real test, in an administrator PowerShell: installs the three .msi files silently like a domain controller does, checks everything, repairs, removes, checks that nothing is left.
+# Each user's own OFFICE 360 (in AppData) is not touched. Result: %TEMP%\office360-msi-test\result.txt
+param([string]$From = (Join-Path $PSScriptRoot '..\..\dist\msi'))
+$t = Join-Path $env:TEMP 'office360-msi-test'; New-Item -ItemType Directory -Force $t | Out-Null; $res = "$t\result.txt"; Set-Content $res "Test $(Get-Date)" -Encoding UTF8
+function Say($what, $ok, $more = '') { $l = "$(if ($ok) {'PASS'} else {'FAIL'}) $what $more"; $l; Add-Content $res $l -Encoding UTF8 }
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')) { Say 'administrator' $false; exit 1 }
+$pf = $env:ProgramFiles; $o = "$pf\OFFICE 360"; $y = "$pf\OFFICE 360 Typing"; $s = "$o\editors\sdkjs-plugins\{8E1C5A60-7D0B-4B7E-9C36-4B45534B5355}"
+$menu = [Environment]::GetFolderPath('CommonPrograms'); $desk = [Environment]::GetFolderPath('CommonDesktopDirectory'); $c = 'HKLM:\Software\Classes'; $ap = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths'; $un = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall'; $run = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'
+if ((Test-Path $o) -or (Test-Path $y)) { Say 'nothing there before' $false 'already installed for the whole PC: not touched, test stopped'; exit 1 }
+$m = @{}; foreach ($k in @{ office = 'OFFICE-360-[0-9]*.msi'; typing = 'OFFICE-360-Typing-*.msi'; suite = 'Kesh-*.msi' }.GetEnumerator()) { $m[$k.Key] = (Get-ChildItem $From -Filter '*.msi' | Where-Object Name -like $k.Value | Sort-Object LastWriteTime | Select-Object -Last 1).FullName }
+function Msi($how, $what) { $w = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process msiexec "$how `"$($m[$what])`" /qn /norestart /l*v `"$t\$what$($how -replace '\W').log`"" -Wait -PassThru; Say "$how $what" ($p.ExitCode -in 0, 3010) ("code {0}, {1:n0} s" -f $p.ExitCode, $w.Elapsed.TotalSeconds) }
+function Listed($n) { @(Get-ItemProperty "$un\*" | Where-Object { $_.DisplayName -eq $n }) }
+$mine = "$env:LOCALAPPDATA\Programs\OFFICE 360"; $before = if (Test-Path $mine) { @(Get-ChildItem $mine -Recurse -File).Count } else { 0 }; $link = { param($l) (New-Object -ComObject WScript.Shell).CreateShortcut($l) }
+Msi '/i' 'suite'; Msi '/i' 'office'; Msi '/i' 'typing'      # the suite first: the order must not matter
+Say 'programs' ((Test-Path "$o\editors.exe") -and (Test-Path "$y\OFFICE360Typing.exe")); Say 'no updater' (-not (Test-Path "$o\updater")); Say 'Kesh Suite files' (@(Get-ChildItem $s -Recurse -File).Count -eq 60)
+Say 'shortcuts' ((@(Get-ChildItem "$menu\OFFICE 360\*.lnk").Count -eq 5) -and (Test-Path "$desk\OFFICE 360.lnk") -and (Test-Path "$desk\New PDF.lnk") -and (Test-Path "$menu\OFFICE 360 Typing.lnk")); $l = & $link "$menu\OFFICE 360\New Spreadsheet.lnk"; Say 'shortcut opens a sheet' ($l.TargetPath -eq "$o\DesktopEditors.exe" -and $l.Arguments -eq '--new:cell') "$($l.TargetPath) $($l.Arguments)"
+Say 'Win+R commands' ((Get-Item "$ap\office360.exe").GetValue('') -eq "$o\DesktopEditors.exe" -and (Get-Item "$ap\word360.exe").GetValue('') -eq "$o\run\word360.lnk" -and (Test-Path "$o\run\word360.lnk"))
+Say 'Open with' ((Get-Item "$c\OFFICE360.Document\shell\open\command").GetValue('') -eq "`"$o\DesktopEditors.exe`" `"%1`"" -and (Get-Item "$c\.docx\OpenWithProgids").GetValueNames() -contains 'OFFICE360.Document' -and (Get-Item "$c\.pdf\OpenWithProgids").GetValueNames() -contains 'OFFICE360.PDF')
+Say 'update message' ((Get-Item "$c\office360-update\shell\open\command").GetValue('') -eq "`"$o\OFFICE360Updates.exe`"" -and (Get-Item "$c\office360-update").GetValueNames() -contains 'URL Protocol'); Say 'typing starts with Windows' ((Get-ItemProperty $run).'OFFICE 360 Typing' -eq "`"$y\OFFICE360Typing.exe`" /start")
+foreach ($n in 'OFFICE 360', 'OFFICE 360 Typing', 'Kesh Ultimate Suite') { $a = @(Listed $n); Say "in the list of apps: $n" ($a.Count -eq 1) $a.DisplayVersion }
+Remove-Item "$s\core.js", "$y\help.html"; Msi '/fomus' 'suite'; Msi '/fomus' 'typing'; Say 'repair brings files back' ((Test-Path "$s\core.js") -and (Test-Path "$y\help.html"))
+Msi '/x' 'office'; Say 'Kesh Suite stays when only OFFICE 360 is removed' (Test-Path "$s\core.js"); Msi '/x' 'suite'; Msi '/x' 'typing'
+Say 'removed: folders' (-not (Test-Path $o) -and -not (Test-Path $y)) ((Get-ChildItem $o, $y -Recurse -ErrorAction SilentlyContinue | Select-Object -First 3 -ExpandProperty FullName) -join '; ')
+Say 'removed: shortcuts' (-not (Test-Path "$menu\OFFICE 360") -and -not (Test-Path "$desk\OFFICE 360.lnk") -and -not (Test-Path "$desk\New PDF.lnk") -and -not (Test-Path "$menu\OFFICE 360 Typing.lnk"))
+Say 'removed: registry' (-not (Test-Path "$ap\word360.exe") -and -not (Test-Path "$c\OFFICE360.Document") -and -not (Test-Path "$c\office360-update") -and -not (Get-ItemProperty $run).'OFFICE 360 Typing' -and -not (Test-Path 'HKLM:\Software\OFFICE 360') -and -not (Listed 'OFFICE 360') -and -not (Listed 'OFFICE 360 Typing') -and -not (Listed 'Kesh Ultimate Suite') -and -not ((Get-ItemProperty "$c\.docx\OpenWithProgids" -Name 'OFFICE360.Document' -ErrorAction SilentlyContinue)))
+if ($before) { Say "the user's own OFFICE 360 is untouched" (@(Get-ChildItem $mine -Recurse -File).Count -eq $before) "$before files" }
+Add-Content $res 'END' -Encoding UTF8; 'END'

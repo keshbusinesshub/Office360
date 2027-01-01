@@ -17,8 +17,13 @@
 
 #define APP L"OFFICE 360 Typing"
 #define EXE L"OFFICE360Typing.exe"
-#define VERSION L"1.3.1"
+#define VERSION L"1.3.2"
 #define MAKER L"Kesh Business Hub LLC"
+#ifdef MANAGED                                                          /* for installer/msi: in Program Files for all users of the PC; the administrator installs, updates and removes it */
+#define MANAGED_PC 1
+#else
+#define MANAGED_PC 0
+#endif
 #define REG (portable ? L"Software\\OFFICE 360\\Typing Portable" : L"Software\\OFFICE 360\\Typing")
 #define CLS(x) (portable ? L"O360TypingPortable" x : L"O360Typing" x)             /* /portable never meets the installed copy */
 #define RUN L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
@@ -34,6 +39,7 @@
 #define T_CANCEL (WM_APP + 8)
 #define T_FORGET (WM_APP + 9)
 #define M_OPEN (WM_APP + 10)
+#define M_BAR (WM_APP + 11)                                              /* open the bar: sent by a second start from the desktop or the Start menu */
 
 static HINSTANCE inst; static DWORD hookThread; static HWND mainWnd, popWnd, barWnd; static UINT taskbarMsg;
 static CRITICAL_SECTION cs;
@@ -336,28 +342,44 @@ static void bar_place(int reset) {
     }
     SetWindowPos(barWnd, HWND_TOPMOST, x, y, cx, cy, SWP_NOACTIVATE | (reg_get(L"Bar", 1) ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 }
-static void menu(void);
+static void menu(int fromTray);
+static void tray(DWORD what);
+static int balloon;                                                     /* the next tray() call shows the note where the icon is */
+#define BAR_X 20                                                        /* width of the close button at the right end of the strip */
+static void show_bar(int on) {                                          /* closing only hides the bar: the program stays next to the clock, and the keyboard goes back to English */
+    reg_set(L"Bar", on); bar_place(0); if (on) return;
+    PostThreadMessageW(hookThread, T_MODE, EN, 0);
+    if (!reg_get(L"TrayNote", 0)) { reg_set(L"TrayNote", 1); balloon = 1; tray(NIM_MODIFY); }
+}
 static LRESULT CALLBACK bar_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
-    static POINT grab; static int drag; RECT r; int at[MAXBAR], n = bar_items(at);
+    static POINT grab; static int drag, hot, down; RECT r; int at[MAXBAR], n = bar_items(at), onX; GetClientRect(h, &r); onX = GET_Y_LPARAM(lp) >= 0 && GET_Y_LPARAM(lp) < BX(BAR_HEAD) && GET_X_LPARAM(lp) >= r.right - BX(BAR_X) && GET_X_LPARAM(lp) < r.right;
     switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_ERASEBKGND: return 1;
     case WM_LBUTTONDOWN:
-        if (GET_Y_LPARAM(lp) < BX(BAR_HEAD)) { GetCursorPos(&grab); GetWindowRect(h, &r); grab.x -= r.left; grab.y -= r.top; drag = 1; SetCapture(h); }
+        if (onX) { down = 1; SetCapture(h); }
+        else if (GET_Y_LPARAM(lp) < BX(BAR_HEAD)) { GetCursorPos(&grab); GetWindowRect(h, &r); grab.x -= r.left; grab.y -= r.top; drag = 1; SetCapture(h); }
         else { int i = 0; while (i < n - 1 && GET_X_LPARAM(lp) >= bar_x(i + 1, n)) i++; PostThreadMessageW(hookThread, T_MODE, at[i] == mode ? EN : at[i], 0); }
         return 0;
-    case WM_MOUSEMOVE: if (drag) { POINT p; GetCursorPos(&p); SetWindowPos(h, 0, p.x - grab.x, p.y - grab.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } return 0;
-    case WM_LBUTTONUP: if (drag) { drag = 0; ReleaseCapture(); GetWindowRect(h, &r); reg_set(L"BarX", r.left); reg_set(L"BarB", r.bottom); } return 0;
-    case WM_RBUTTONUP: menu(); return 0;
-    case WM_SETCURSOR: { POINT p; GetCursorPos(&p); ScreenToClient(h, &p); SetCursor(LoadCursorW(0, p.y < BX(BAR_HEAD) ? IDC_SIZEALL : IDC_HAND)); return 1; }
+    case WM_MOUSEMOVE: if (drag) { POINT p; GetCursorPos(&p); SetWindowPos(h, 0, p.x - grab.x, p.y - grab.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+        else if (hot != onX) { TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, h, 0}; hot = onX; InvalidateRect(h, 0, 0); TrackMouseEvent(&t); } return 0;
+    case WM_MOUSELEAVE: hot = 0; InvalidateRect(h, 0, 0); return 0;
+    case WM_CAPTURECHANGED: down = 0; return 0;
+    case WM_LBUTTONUP: if (down) { down = 0; ReleaseCapture(); if (onX) { hot = 0; show_bar(0); } return 0; } if (drag) { drag = 0; ReleaseCapture(); GetWindowRect(h, &r); reg_set(L"BarX", r.left); reg_set(L"BarB", r.bottom); } return 0;
+    case WM_RBUTTONUP: menu(0); return 0;
+    case WM_SETCURSOR: { POINT p; GetCursorPos(&p); ScreenToClient(h, &p); SetCursor(LoadCursorW(0, p.y >= BX(BAR_HEAD) ? IDC_HAND : p.x >= r.right - BX(BAR_X) ? IDC_ARROW : IDC_SIZEALL)); return 1; }
     case WM_PAINT: {
         PAINTSTRUCT p; HDC s = BeginPaint(h, &p), d; HBITMAP b, ob; int i; HFONT f;
         GetClientRect(h, &r); d = CreateCompatibleDC(s); b = CreateCompatibleBitmap(s, r.right, r.bottom); ob = SelectObject(d, b);
         fill(d, 0, 0, r.right, r.bottom, RGB(170, 178, 192)); fill(d, 1, 1, r.right - 1, r.bottom - 1, RGB(255, 255, 255));
         fill(d, 1, 1, r.right - 1, BX(BAR_HEAD), RGB(238, 242, 250)); fill(d, 1, BX(BAR_HEAD) - 1, r.right - 1, BX(BAR_HEAD), RGB(214, 221, 234));
         { HICON ic = LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, BX(14), BX(14), 0); DrawIconEx(d, BX(5), BX(3), ic, BX(14), BX(14), 0, 0, DI_NORMAL); DestroyIcon(ic); }
-        f = font(L"Segoe UI", BX(12), 1); put(d, f, RGB(30, 50, 95), APP, BX(23), 0, r.right - BX(13), BX(BAR_HEAD) - 1, 0); SelectObject(d, GetStockObject(SYSTEM_FONT)); DeleteObject(f);
-        for (i = 0; i < 6; i++) fill(d, r.right - BX(10) + i % 2 * BX(4), BX(5) + i / 2 * BX(4), r.right - BX(10) + i % 2 * BX(4) + BX(2), BX(5) + i / 2 * BX(4) + BX(2), RGB(160, 168, 182));
+        f = font(L"Segoe UI", BX(12), 1); put(d, f, RGB(30, 50, 95), APP, BX(23), 0, r.right - BX(BAR_X), BX(BAR_HEAD) - 1, 0); SelectObject(d, GetStockObject(SYSTEM_FONT)); DeleteObject(f);
+        {   /* the close button */
+            int cx = r.right - BX(BAR_X) / 2 - 1, cy = BX(BAR_HEAD) / 2, a = BX(4); HPEN pen = CreatePen(PS_SOLID, BX(3) / 2 > 1 ? BX(3) / 2 : 1, hot ? RGB(255, 255, 255) : RGB(80, 92, 116)); HGDIOBJ op;
+            if (hot) fill(d, r.right - BX(BAR_X), 1, r.right - 1, BX(BAR_HEAD) - 1, RGB(200, 48, 44));
+            op = SelectObject(d, pen); MoveToEx(d, cx - a, cy - a, 0); LineTo(d, cx + a + 1, cy + a + 1); MoveToEx(d, cx + a, cy - a, 0); LineTo(d, cx - a - 1, cy + a + 1); SelectObject(d, op); DeleteObject(pen);
+        }
         for (i = 0; i < n; i++) {
             int x = bar_x(i, n), x2 = bar_x(i + 1, n), t = BX(BAR_HEAD), l = at[i]; f = font(LANG[l].font, BX(LANG[l].barSize), !l);
             if (l == mode) fill(d, x + BX(1), t + BX(3), x2 - BX(1), r.bottom - BX(3), C_BLUE);
@@ -378,6 +400,7 @@ static void tray(DWORD what) {
     NOTIFYICONDATAW n = {sizeof n}; static HICON old; HICON i = what == NIM_DELETE ? 0 : tray_icon(mode);
     n.hWnd = mainWnd; n.uID = 1; n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; n.uCallbackMessage = M_TRAY; n.hIcon = i;
     wsprintfW(n.szTip, mode == EN ? APP L": %s\nAlt + ` to change" : APP L": %s\nAlt + ` for English", LANG[mode].name);
+    if (balloon && what == NIM_MODIFY) { balloon = 0; n.uFlags |= NIF_INFO; n.dwInfoFlags = NIIF_INFO; lstrcpyW(n.szInfoTitle, APP L" is still here"); lstrcpyW(n.szInfo, L"Click its icon next to the clock to open the bar again. You may have to click the small arrow first."); }
     if (!Shell_NotifyIconW(what, &n) && what == NIM_MODIFY) Shell_NotifyIconW(NIM_ADD, &n);
     if (old) DestroyIcon(old); old = i;
 }
@@ -397,10 +420,11 @@ static void get_fonts(int mask) {                                      /* Window
 /* ---- updates: a separate small program does them (updater/); this program itself never goes online ---- */
 #define UPD L"Software\\OFFICE 360 Update"
 static void updater(wchar_t *p) { SHGetFolderPathW(0, CSIDL_LOCAL_APPDATA, 0, 0, p); lstrcatW(p, L"\\Programs\\OFFICE 360 Update\\OFFICE360Update.exe"); }
-static void run_updater(const wchar_t *how) { wchar_t p[MAX_PATH]; updater(p); if (PathFileExistsW(p)) ShellExecuteW(0, L"open", p, how, 0, SW_SHOW); else if (!lstrcmpW(how, L"/now")) ShellExecuteW(0, L"open", L"https://office.keshbusinesshub.com/#updates", 0, 0, SW_SHOW); }
+static void run_updater(const wchar_t *how) { wchar_t p[MAX_PATH]; if (MANAGED_PC) return; updater(p); if (PathFileExistsW(p)) ShellExecuteW(0, L"open", p, how, 0, SW_SHOW); else if (!lstrcmpW(how, L"/now")) ShellExecuteW(0, L"open", L"https://office.keshbusinesshub.com/#updates", 0, 0, SW_SHOW); }
 static int auto_update(void) { DWORD v, n = 4; return RegGetValueW(HKEY_CURRENT_USER, UPD, L"Auto", RRF_RT_REG_DWORD, 0, &v, &n) || v; }
-static int autostart(void) { return !RegGetValueW(HKEY_CURRENT_USER, RUN, APP, RRF_RT_REG_SZ, 0, 0, 0); }
-static void set_autostart(int on) { wchar_t p[MAX_PATH], q[MAX_PATH + 20]; GetModuleFileNameW(0, p, MAX_PATH); wsprintfW(q, L"\"%s\" /start", p); if (on) reg_str(RUN, APP, q); else RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, APP); }
+static int autostart(void) { if (MANAGED_PC) return !reg_get(L"NoStart", 0);      /* all users have it in HKLM: one user can only say no */
+    return !RegGetValueW(HKEY_CURRENT_USER, RUN, APP, RRF_RT_REG_SZ, 0, 0, 0); }
+static void set_autostart(int on) { wchar_t p[MAX_PATH], q[MAX_PATH + 20]; if (MANAGED_PC) { reg_set(L"NoStart", !on); return; } GetModuleFileNameW(0, p, MAX_PATH); wsprintfW(q, L"\"%s\" /start", p); if (on) reg_str(RUN, APP, q); else RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, APP); }
 
 /* ---- Settings and About: one small window, one at a time ---- */
 enum { D_SETTINGS = 1, D_ABOUT, D_FONTS, ID_LANG = 100, ID_BAR = 200, ID_START, ID_SITE, ID_HELP, ID_AUTO, ID_UPD, ID_GET, ID_WEB, ID_FONT = 300 };
@@ -424,7 +448,7 @@ static LRESULT CALLBACK dlg_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (id >= ID_LANG && id < ID_LANG + NLANG) three();
         if (id == IDOK && GetDlgItem(h, ID_BAR)) {
             for (l = 0; l < NLANG; l++) if (IsDlgButtonChecked(h, ID_LANG + l)) v |= 1 << l;
-            barMask = v; reg_set(L"Languages", v); reg_set(L"Bar", IsDlgButtonChecked(h, ID_BAR)); if (!portable) { DWORD a = IsDlgButtonChecked(h, ID_AUTO); set_autostart(IsDlgButtonChecked(h, ID_START)); RegSetKeyValueW(HKEY_CURRENT_USER, UPD, L"Auto", REG_DWORD, &a, 4); } bar_place(0); InvalidateRect(barWnd, 0, 0);
+            barMask = v; reg_set(L"Languages", v); reg_set(L"Bar", IsDlgButtonChecked(h, ID_BAR)); if (!portable) { DWORD a = IsDlgButtonChecked(h, ID_AUTO); set_autostart(IsDlgButtonChecked(h, ID_START)); if (!MANAGED_PC) RegSetKeyValueW(HKEY_CURRENT_USER, UPD, L"Auto", REG_DWORD, &a, 4); } bar_place(0); InvalidateRect(barWnd, 0, 0);
         }
         if (id == ID_GET) { for (l = 1; l < NLANG; l++) if (IsDlgButtonChecked(h, ID_FONT + l)) v |= 1 << l; if (!v) return 0; get_fonts(v); }
         if (id == ID_WEB) ShellExecuteW(0, L"open", L"https://office.keshbusinesshub.com/fonts.html", 0, 0, SW_SHOW);
@@ -459,7 +483,7 @@ static void open_dlg(int kind) {
         ctl(L"SysLink", L"<a>keshbusinesshub.com</a>", WS_TABSTOP, ID_SITE, x, y, w - 2 * x, DX(20), dText); y += DX(23);
         ctl(L"SysLink", L"Help desk and fonts: <a>office.keshbusinesshub.com</a>", WS_TABSTOP, ID_HELP, x, y, w - 2 * x, DX(20), dText); y += DX(32);
         y = label(L"\x00A9 2026 Kesh Business Hub LLC. Word lists: FrequencyWords by Hermit Dave (from OpenSubtitles), CC BY-SA 4.0, changed. Japanese: Mozc, \x00A9 Google Inc., with IPAdic, \x00A9 Nara Institute of Science and Technology, made smaller. Licences: see How to type.", dSmall, x, y, w - 2 * x) + DX(16);
-        ctl(L"BUTTON", L"Update now", WS_TABSTOP, ID_UPD, x, y, DX(110), DX(30), dText); ok = ctl(L"BUTTON", L"Close", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, w - x - DX(92), y, DX(92), DX(30), dText);
+        if (!MANAGED_PC) ctl(L"BUTTON", L"Update now", WS_TABSTOP, ID_UPD, x, y, DX(110), DX(30), dText); ok = ctl(L"BUTTON", L"Close", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, w - x - DX(92), y, DX(92), DX(30), dText);
     } else if (kind == D_FONTS) {
         int need = 0, win10 = win_build() != 0; y = label(L"Fonts for your languages", dBold, x, y, w - 2 * x) + DX(3);
         y = label(win10 ? L"You can already read and type every language. These are more fonts, free from Microsoft. Windows asks for permission and needs internet once." : L"Windows 7 and 8 already have most of these fonts. Our website has free fonts for every language.", dSmall, x, y, w - 2 * x) + DX(12);
@@ -476,17 +500,17 @@ static void open_dlg(int kind) {
         y += (NLANG + 1) / 2 * DX(32) + DX(14); three();
         ctl(L"BUTTON", L"Show the language bar", WS_TABSTOP | BS_AUTOCHECKBOX, ID_BAR, x, y, w - 2 * x, DX(26), dText); CheckDlgButton(dlg, ID_BAR, reg_get(L"Bar", 1) != 0); y += DX(30);
         ctl(L"BUTTON", L"Start with Windows", WS_TABSTOP | BS_AUTOCHECKBOX, ID_START, x, y, w - 2 * x, DX(26), dText); CheckDlgButton(dlg, ID_START, !portable && autostart()); EnableWindow(GetDlgItem(dlg, ID_START), !portable); y += DX(30);
-        ctl(L"BUTTON", L"Look for updates automatically", WS_TABSTOP | BS_AUTOCHECKBOX, ID_AUTO, x, y, w - 2 * x, DX(26), dText); CheckDlgButton(dlg, ID_AUTO, !portable && auto_update()); EnableWindow(GetDlgItem(dlg, ID_AUTO), !portable); y += DX(42);
+        ctl(L"BUTTON", L"Look for updates automatically", WS_TABSTOP | BS_AUTOCHECKBOX, ID_AUTO, x, y, w - 2 * x, DX(26), dText); CheckDlgButton(dlg, ID_AUTO, !portable && !MANAGED_PC && auto_update()); EnableWindow(GetDlgItem(dlg, ID_AUTO), !portable && !MANAGED_PC); y += DX(42);
         ok = ctl(L"BUTTON", L"OK", WS_TABSTOP | BS_DEFPUSHBUTTON, IDOK, w - x - DX(192), y, DX(92), DX(30), dText); ctl(L"BUTTON", L"Cancel", WS_TABSTOP, IDCANCEL, w - x - DX(92), y, DX(92), DX(30), dText);
     }
     GetWindowRect(dlg, &r); GetClientRect(dlg, &c); w += r.right - r.left - c.right; y += DX(50) + r.bottom - r.top - c.bottom;
     SetWindowPos(dlg, 0, (mi.rcWork.left + mi.rcWork.right - w) / 2, (mi.rcWork.top + mi.rcWork.bottom - y) / 2, w, y, SWP_NOZORDER | SWP_SHOWWINDOW); SetForegroundWindow(dlg); SetFocus(ok);
 }
-static void menu(void) {
+static void menu(int fromTray) {
     HMENU m = CreatePopupMenu(); POINT p; int c, l; wchar_t f[MAX_PATH];
     for (l = 0; l < NLANG; l++) AppendMenuW(m, mode == l ? MF_CHECKED : 0, ID_LANG + l, LANG[l].menu); AppendMenuW(m, MF_SEPARATOR, 0, 0);
     AppendMenuW(m, 0, 4, L"How to type"); AppendMenuW(m, 0, 5, L"Get fonts...");
-    AppendMenuW(m, 0, 8, L"Forget the words I picked"); AppendMenuW(m, 0, 6, L"Settings..."); AppendMenuW(m, 0, 10, L"Update now..."); AppendMenuW(m, 0, 7, L"About"); AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, 0, 9, L"Exit");
+    AppendMenuW(m, 0, 8, L"Forget the words I picked"); AppendMenuW(m, 0, 6, L"Settings..."); if (!MANAGED_PC) AppendMenuW(m, 0, 10, L"Update now..."); AppendMenuW(m, 0, 7, L"About"); AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, 0, 11, reg_get(L"Bar", 1) ? L"Close the bar" : L"Open the bar"); if (fromTray) AppendMenuW(m, 0, 9, L"Exit");      /* the bar only closes to the tray: Exit takes the icon away too */
     GetCursorPos(&p); SetForegroundWindow(mainWnd); c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, mainWnd, 0); DestroyMenu(m);
     if (c >= ID_LANG) PostThreadMessageW(hookThread, T_MODE, c - ID_LANG, 0);
     if (c == 4) { folder(f, L"help.html"); ShellExecuteW(0, L"open", f, 0, 0, SW_SHOW); }
@@ -495,6 +519,7 @@ static void menu(void) {
     if (c == 6) open_dlg(D_SETTINGS);
     if (c == 7) open_dlg(D_ABOUT);
     if (c == 8 && MessageBoxW(0, L"Forget all the words you picked from the list?", APP, MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) { learn_path(f); DeleteFileW(f); PostThreadMessageW(hookThread, T_FORGET, 0, 0); }
+    if (c == 11) show_bar(!reg_get(L"Bar", 1));
     if (c == 9) DestroyWindow(mainWnd);
 }
 static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -507,7 +532,8 @@ static LRESULT CALLBACK main_proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
     case WM_TIMER: if (wp == 2) { run_updater(L"/check"); return 0; } if (GetForegroundWindow() != shown.fg) PostThreadMessageW(hookThread, T_CANCEL, 0, 0); return 0;
     case M_MODE: bar_place(0); InvalidateRect(barWnd, 0, 0); tray(NIM_MODIFY); reg_set(L"Language", lastMode); return 0;
     case M_LEARN: learn_save((Learned *)lp); free((void *)lp); return 0;
-    case M_TRAY: if (lp == WM_LBUTTONUP) { int at[MAXBAR], n = bar_items(at), i; for (i = 0; i < n && at[i] != mode; i++); PostThreadMessageW(hookThread, T_MODE, at[(i + 1) % n], 0); } if (lp == WM_RBUTTONUP) menu(); return 0;
+    case M_TRAY: if (lp == WM_LBUTTONUP && !reg_get(L"Bar", 1)) show_bar(1); else if (lp == WM_LBUTTONUP) { int at[MAXBAR], n = bar_items(at), i; for (i = 0; i < n && at[i] != mode; i++); PostThreadMessageW(hookThread, T_MODE, at[(i + 1) % n], 0); } if (lp == WM_RBUTTONUP) menu(1); return 0;
+    case M_BAR: show_bar(1); return 0;
     case M_OPEN: open_dlg(wp == D_ABOUT || wp == D_FONTS ? wp : D_SETTINGS); return 0;              /* for live_test.py */
     case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE: bar_place(0); return 0;
     case WM_DESTROY: tray(NIM_DELETE); PostThreadMessageW(hookThread, WM_QUIT, 0, 0); PostQuitMessage(0); return 0;
@@ -566,10 +592,12 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE pr, LPSTR cl, int sh) {
     WNDCLASSW c = {0}; MSG m; HANDLE ready; wchar_t me[MAX_PATH], t[MAX_PATH]; const wchar_t *cmd = GetCommandLineW(); int quiet = StrStrIW(cmd, L" /S") && !StrStrIW(cmd, L" /start");
     portable = StrStrIW(cmd, L" /portable") != 0;
     inst = hi; CoInitializeEx(0, COINIT_APARTMENTTHREADED);
-    if (StrStrIW(cmd, L" /uninstall")) return uninstall(StrStrIW(StrStrIW(cmd, L" /uninstall") + 1, L" /S") != 0);
+    if (!MANAGED_PC && StrStrIW(cmd, L" /uninstall")) return uninstall(StrStrIW(StrStrIW(cmd, L" /uninstall") + 1, L" /S") != 0);
     GetModuleFileNameW(0, me, MAX_PATH); target(t, EXE);
-    if (!portable && lstrcmpiW(me, t)) return install(quiet, StrStrIW(cmd, L" /update") != 0);
-    CreateMutexW(0, 0, CLS(L"")); if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+    if (MANAGED_PC && StrStrIW(cmd, L" /start") && !autostart()) return 0;
+    if (!MANAGED_PC && !portable && lstrcmpiW(me, t)) return install(quiet, StrStrIW(cmd, L" /update") != 0);
+    CreateMutexW(0, 0, CLS(L"")); if (GetLastError() == ERROR_ALREADY_EXISTS) { HWND w = StrStrIW(cmd, L" /start") ? 0 : FindWindowW(CLS(L"Main"), 0); if (w) PostMessageW(w, M_BAR, 0, 0); return 0; }
+    if (!StrStrIW(cmd, L" /start")) reg_set(L"Bar", 1);                  /* started by hand: the bar is open. With Windows: as it was */
     { int l; for (l = 1; l < NLANG; l++) { if (l != JA) DATA[l] = resource(10 + l, &DSIZE[l]); if (LANG[l].font2 && !has_font(LANG[l].font)) LANG[l].font = LANG[l].font2; } } engine_init(); learned = calloc(MAXLEARN, sizeof *learned); learn_load(); InitializeCriticalSection(&cs);
     lastMode = reg_get(L"Language", SI); if (lastMode < 1 || lastMode >= NLANG) lastMode = SI;
     { int v = reg_get(L"Languages", barMask) & ((1 << NLANG) - 1); if (v) barMask = v; }
@@ -580,7 +608,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE pr, LPSTR cl, int sh) {
     mainWnd = CreateWindowExW(WS_EX_TOOLWINDOW, CLS(L"Main"), APP, WS_POPUP, 0, 0, 0, 0, 0, 0, hi, 0);
     popWnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLS(L"Popup"), APP, WS_POPUP, 0, 0, 10, 10, 0, 0, hi, 0);
     barWnd = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLS(L"Bar"), APP, WS_POPUP, 0, 0, 10, 10, 0, 0, hi, 0);
-    if (!portable) SetTimer(mainWnd, 2, 6 * 3600 * 1000, 0);                   /* PCs that are never switched off: the updater itself looks at most once in 20 hours */
+    if (!portable && !MANAGED_PC) SetTimer(mainWnd, 2, 6 * 3600 * 1000, 0);                   /* PCs that are never switched off: the updater itself looks at most once in 20 hours */
     bar_place(0); tray(NIM_ADD); ready = CreateEventW(0, 0, 0, 0); CloseHandle(CreateThread(0, 0, hook_main, ready, 0, &hookThread)); WaitForSingleObject(ready, 5000);
     if (!keyHook) { MessageBoxW(0, L"The keyboard could not be reached. Restart the PC and try again.", APP, MB_ICONERROR); return 1; }
     if (StrStrIW(cmd, L" /first")) {
